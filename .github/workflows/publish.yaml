@@ -238,6 +238,7 @@ jobs:
       - linux-cross
       - musllinux
       - musllinux-cross
+    environment: release
     steps:
       - uses: actions/download-artifact@v8
         with:
