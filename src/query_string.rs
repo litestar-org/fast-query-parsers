@@ -4,28 +4,28 @@ use lazy_static::lazy_static;
 use regex::Regex;
 use rustc_hash::FxHashMap;
 use serde_json::{Value, from_str};
-use urlencoding::decode;
+use urlencoding::decode_binary;
 
 lazy_static! {
     static ref PARENTHESES_RE: Regex = Regex::new(r"(^\[.*\]$|^\{.*\}$)").unwrap();
 }
 
 #[inline]
+fn decode_lossy(value: &str) -> String {
+    String::from_utf8_lossy(&decode_binary(value.as_bytes())).into_owned()
+}
+
+#[inline]
 pub fn parse_query_string(qs: &[u8], separator: char) -> Vec<(String, String)> {
-    String::from_utf8(qs.to_vec())
-        .unwrap_or_default()
+    String::from_utf8_lossy(qs)
         .replace('+', " ")
         .split(separator)
-        .filter_map(|value| {
-            if !value.is_empty() {
-                return match decode(value).unwrap_or_default().split_once('=') {
-                    Some((key, value)) => Some((key.to_owned(), value.to_owned())),
-                    None => Some((value.to_owned(), String::from(""))),
-                };
-            }
-            None
+        .filter(|value| !value.is_empty())
+        .map(|value| match value.split_once('=') {
+            Some((key, value)) => (decode_lossy(key), decode_lossy(value)),
+            None => (decode_lossy(value), String::new()),
         })
-        .collect::<Vec<(String, String)>>()
+        .collect()
 }
 
 #[inline]
@@ -123,6 +123,17 @@ mod tests {
                 (String::from("key"), String::from("2")),
                 (String::from("anotherKey"), String::from("a")),
                 (String::from("yetAnother"), String::from("z")),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_invalid_utf8_percent_escapes_are_decoded_lossily() {
+        assert_eq!(
+            parse_query_string(b"info_hash=%0dA%f0%1d&port=1", '&'),
+            vec![
+                (String::from("info_hash"), String::from("\rA\u{fffd}\u{1d}")),
+                (String::from("port"), String::from("1")),
             ]
         );
     }
